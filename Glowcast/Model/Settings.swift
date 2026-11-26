@@ -105,31 +105,38 @@ struct DisplaySettings: Codable, Equatable {
     }
 
     func temperature(_ celsius: Double) -> String {
-        let measurement = Measurement(value: celsius, unit: UnitTemperature.celsius)
-        let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0))
         switch temperatureUnit {
         case .auto:
-            return measurement.formatted(.measurement(width: .abbreviated, usage: .weather, numberFormatStyle: number))
+            let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0))
+            return Measurement(value: celsius, unit: UnitTemperature.celsius)
+                .formatted(.measurement(width: .abbreviated, usage: .weather, numberFormatStyle: number))
         case .celsius:
-            return measurement.formatted(.measurement(width: .abbreviated, usage: .asProvidedUnit, numberFormatStyle: number))
+            return Self.format(celsius, UnitTemperature.celsius, decimals: 0)
         case .fahrenheit:
-            return measurement.converted(to: .fahrenheit)
-                .formatted(.measurement(width: .abbreviated, usage: .asProvidedUnit, numberFormatStyle: number))
+            return Self.format(celsius * 9 / 5 + 32, UnitTemperature.fahrenheit, decimals: 0)
         }
     }
 
     func speed(kmh: Double) -> String {
-        let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0))
-        var measurement = Measurement(value: kmh, unit: UnitSpeed.kilometersPerHour)
-        if usesImperialDistance { measurement.convert(to: .milesPerHour) }
-        return measurement.formatted(.measurement(width: .abbreviated, usage: .asProvidedUnit, numberFormatStyle: number))
+        usesImperialDistance
+            ? Self.format(kmh / 1.609344, UnitSpeed.milesPerHour, decimals: 0)
+            : Self.format(kmh, UnitSpeed.kilometersPerHour, decimals: 0)
     }
 
     func distance(km: Double, decimals: Int = 0) -> String {
-        let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...decimals))
-        var measurement = Measurement(value: km, unit: UnitLength.kilometers)
-        if usesImperialDistance { measurement.convert(to: .miles) }
-        return measurement.formatted(.measurement(width: .abbreviated, usage: .asProvidedUnit, numberFormatStyle: number))
+        usesImperialDistance
+            ? Self.format(km / 1.609344, UnitLength.miles, decimals: decimals)
+            : Self.format(km, UnitLength.kilometers, decimals: decimals)
+    }
+
+    /// Formats a value in exactly the unit given (no automatic conversion).
+    private static func format(_ value: Double, _ unit: Unit, decimals: Int) -> String {
+        let formatter = MeasurementFormatter()
+        formatter.unitOptions = .providedUnit
+        formatter.unitStyle = .medium
+        formatter.numberFormatter.minimumFractionDigits = 0
+        formatter.numberFormatter.maximumFractionDigits = decimals
+        return formatter.string(from: Measurement(value: value, unit: unit))
     }
 }
 
