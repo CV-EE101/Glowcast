@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The sun's path across the day, over bands coloured by light phase.
+/// The sun's path across the day, over bands colored by light phase.
 struct SunPathChart: View {
     let light: DayLight
     let isToday: Bool
@@ -112,10 +112,26 @@ struct PhaseRow: View {
 struct LightCard: View {
     let day: DayForecast
     let format: TimeFormatting
+    let prefs: DisplaySettings
 
     private var light: DayLight { day.light }
 
+    private struct Row: Identifiable {
+        let id: String
+        let color: Color
+        let title: String
+        let subtitle: String
+        let value: String
+    }
+
     var body: some View {
+        let allSections: [(title: String, rows: [Row])] = [
+            (title: "Morning", rows: morningRows),
+            (title: "Midday", rows: middayRows),
+            (title: "Evening", rows: eveningRows)
+        ]
+        let sections = allSections.filter { !$0.rows.isEmpty }
+
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Label("Light", systemImage: "sun.horizon.fill")
@@ -129,64 +145,113 @@ struct LightCard: View {
                 }
             }
 
-            SunPathChart(light: light, isToday: day.offset == 0)
-
-            section("Morning") {
-                PhaseRow(color: Theme.skyColor(altitude: -15), title: "Astronomical twilight",
-                         subtitle: "Night fades, faintest stars disappear",
-                         value: format.range(light.astronomicalDawn, light.nauticalDawn))
-                PhaseRow(color: Theme.skyColor(altitude: -9), title: "Nautical twilight",
-                         subtitle: "Horizon becomes visible",
-                         value: format.range(light.nauticalDawn, light.firstLight))
-                PhaseRow(color: Theme.blue, title: "First light · break of dawn",
-                         subtitle: "Civil dawn: enough light to see outdoors",
-                         value: format.time(light.firstLight))
-                PhaseRow(color: Theme.blue, title: "Blue hour",
-                         subtitle: "Deep blue, soft and even light",
-                         value: format.range(light.firstLight, light.morningBlueEnd))
-                PhaseRow(color: Theme.rose, title: "Sunrise",
-                         subtitle: light.sunriseAzimuth.map { "Rises in the \(Geo.compassPoint(for: $0)) · \(Int($0.rounded()))°" } ?? "No sunrise today",
-                         value: format.time(light.sunrise))
-                PhaseRow(color: Theme.golden, title: "Golden hour",
-                         subtitle: "Warm, low, directional light",
-                         value: goldenMorning)
+            if prefs.showSunPath {
+                SunPathChart(light: light, isToday: day.offset == 0)
             }
 
-            divider
-
-            section("Midday") {
-                PhaseRow(color: Theme.skyColor(altitude: 30), title: "Solar noon",
-                         subtitle: String(format: "Sun at its highest · %.1f°", light.noonAltitude),
-                         value: format.time(light.solarNoon))
-                PhaseRow(color: Theme.skyColor(altitude: 30), title: "Daylight",
-                         subtitle: day.dayLengthChange.map { "\(TimeFormatting.shortDelta($0)) vs the day before" } ?? "Sunrise to sunset",
-                         value: light.dayLength.map { TimeFormatting.duration($0) } ?? "—")
-            }
-
-            divider
-
-            section("Evening") {
-                PhaseRow(color: Theme.golden, title: "Golden hour",
-                         subtitle: "Warm, low, directional light",
-                         value: goldenEvening)
-                PhaseRow(color: Theme.rose, title: "Sunset",
-                         subtitle: light.sunsetAzimuth.map { "Sets in the \(Geo.compassPoint(for: $0)) · \(Int($0.rounded()))°" } ?? "No sunset today",
-                         value: format.time(light.sunset))
-                PhaseRow(color: Theme.blue, title: "Blue hour",
-                         subtitle: "Afterglow fades to deep blue",
-                         value: format.range(light.eveningBlueStart, light.lastLight))
-                PhaseRow(color: Theme.blue, title: "Last light",
-                         subtitle: "Civil dusk: end of usable light",
-                         value: format.time(light.lastLight))
-                PhaseRow(color: Theme.skyColor(altitude: -9), title: "Nautical twilight",
-                         subtitle: "Horizon disappears",
-                         value: format.range(light.lastLight, light.nauticalDusk))
-                PhaseRow(color: Theme.skyColor(altitude: -15), title: "Astronomical twilight",
-                         subtitle: "Then full darkness",
-                         value: format.range(light.nauticalDusk, light.astronomicalDusk))
+            ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
+                if index > 0 {
+                    Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(section.title.uppercased())
+                        .font(.caption.weight(.semibold))
+                        .tracking(1.2)
+                        .opacity(0.55)
+                    ForEach(section.rows) { row in
+                        PhaseRow(color: row.color, title: row.title, subtitle: row.subtitle, value: row.value)
+                    }
+                }
             }
         }
         .glassCard()
+    }
+
+    // MARK: Rows
+
+    private var morningRows: [Row] {
+        var rows: [Row] = []
+        if prefs.showAstronomical {
+            rows.append(Row(id: "m-astro", color: Theme.skyColor(altitude: -15), title: "Astronomical twilight",
+                            subtitle: "Night fades, faintest stars disappear",
+                            value: format.range(light.astronomicalDawn, light.nauticalDawn)))
+        }
+        if prefs.showNautical {
+            rows.append(Row(id: "m-naut", color: Theme.skyColor(altitude: -9), title: "Nautical twilight",
+                            subtitle: "Horizon becomes visible",
+                            value: format.range(light.nauticalDawn, light.firstLight)))
+        }
+        if prefs.showFirstLastLight {
+            rows.append(Row(id: "m-first", color: Theme.blue, title: "First light · break of dawn",
+                            subtitle: "Civil dawn: enough light to see outdoors",
+                            value: format.time(light.firstLight)))
+        }
+        if prefs.showBlueHour {
+            rows.append(Row(id: "m-blue", color: Theme.blue, title: "Blue hour",
+                            subtitle: "Deep blue, soft and even light",
+                            value: format.range(light.firstLight, light.morningBlueEnd)))
+        }
+        if prefs.showSunriseSunsetRows {
+            rows.append(Row(id: "m-rise", color: Theme.rose, title: "Sunrise",
+                            subtitle: light.sunriseAzimuth.map { "Rises in the \(Geo.compassPoint(for: $0)) · \(Int($0.rounded()))°" } ?? "No sunrise today",
+                            value: format.time(light.sunrise)))
+        }
+        if prefs.showGoldenHour {
+            rows.append(Row(id: "m-gold", color: Theme.golden, title: "Golden hour",
+                            subtitle: "Warm, low, directional light",
+                            value: goldenMorning))
+        }
+        return rows
+    }
+
+    private var middayRows: [Row] {
+        var rows: [Row] = []
+        if prefs.showSolarNoon {
+            rows.append(Row(id: "noon", color: Theme.skyColor(altitude: 30), title: "Solar noon",
+                            subtitle: String(format: "Sun at its highest · %.1f°", light.noonAltitude),
+                            value: format.time(light.solarNoon)))
+        }
+        if prefs.showDaylight {
+            rows.append(Row(id: "daylight", color: Theme.skyColor(altitude: 30), title: "Daylight",
+                            subtitle: day.dayLengthChange.map { "\(TimeFormatting.shortDelta($0)) vs the day before" } ?? "Sunrise to sunset",
+                            value: light.dayLength.map { TimeFormatting.duration($0) } ?? "—"))
+        }
+        return rows
+    }
+
+    private var eveningRows: [Row] {
+        var rows: [Row] = []
+        if prefs.showGoldenHour {
+            rows.append(Row(id: "e-gold", color: Theme.golden, title: "Golden hour",
+                            subtitle: "Warm, low, directional light",
+                            value: goldenEvening))
+        }
+        if prefs.showSunriseSunsetRows {
+            rows.append(Row(id: "e-set", color: Theme.rose, title: "Sunset",
+                            subtitle: light.sunsetAzimuth.map { "Sets in the \(Geo.compassPoint(for: $0)) · \(Int($0.rounded()))°" } ?? "No sunset today",
+                            value: format.time(light.sunset)))
+        }
+        if prefs.showBlueHour {
+            rows.append(Row(id: "e-blue", color: Theme.blue, title: "Blue hour",
+                            subtitle: "Afterglow fades to deep blue",
+                            value: format.range(light.eveningBlueStart, light.lastLight)))
+        }
+        if prefs.showFirstLastLight {
+            rows.append(Row(id: "e-last", color: Theme.blue, title: "Last light",
+                            subtitle: "Civil dusk: end of usable light",
+                            value: format.time(light.lastLight)))
+        }
+        if prefs.showNautical {
+            rows.append(Row(id: "e-naut", color: Theme.skyColor(altitude: -9), title: "Nautical twilight",
+                            subtitle: "Horizon disappears",
+                            value: format.range(light.lastLight, light.nauticalDusk)))
+        }
+        if prefs.showAstronomical {
+            rows.append(Row(id: "e-astro", color: Theme.skyColor(altitude: -15), title: "Astronomical twilight",
+                            subtitle: "Then full darkness",
+                            value: format.range(light.nauticalDusk, light.astronomicalDusk)))
+        }
+        return rows
     }
 
     /// Golden hour runs from -4° to +6°. If the sun never climbs above 6°, it lasts all day.
@@ -200,20 +265,6 @@ struct LightCard: View {
         if light.eveningGoldenStart == nil && light.eveningBlueStart == nil { return "—" }
         if light.eveningGoldenStart == nil { return "all day – \(format.time(light.eveningBlueStart))" }
         return format.range(light.eveningGoldenStart, light.eveningBlueStart)
-    }
-
-    private var divider: some View {
-        Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
-    }
-
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title.uppercased())
-                .font(.caption.weight(.semibold))
-                .tracking(1.2)
-                .opacity(0.55)
-            content()
-        }
     }
 }
 

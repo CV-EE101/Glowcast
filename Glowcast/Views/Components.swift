@@ -68,6 +68,7 @@ struct DayChip: View {
     let day: DayForecast
     let isSelected: Bool
     let format: TimeFormatting
+    var showScores = true
 
     var body: some View {
         VStack(spacing: 6) {
@@ -78,9 +79,11 @@ struct DayChip: View {
             Text(format.dayNumber(day.date))
                 .font(.title3.weight(.semibold))
                 .monospacedDigit()
-            HStack(spacing: 4) {
-                Capsule().fill(Theme.scoreColor(day.sunrise?.score)).frame(width: 12, height: 5)
-                Capsule().fill(Theme.scoreColor(day.sunset?.score)).frame(width: 12, height: 5)
+            if showScores {
+                HStack(spacing: 4) {
+                    Capsule().fill(Theme.scoreColor(day.sunrise?.score)).frame(width: 12, height: 5)
+                    Capsule().fill(Theme.scoreColor(day.sunset?.score)).frame(width: 12, height: 5)
+                }
             }
         }
         .frame(width: 58)
@@ -102,6 +105,7 @@ struct DayStrip: View {
     let days: [DayForecast]
     @Binding var selected: Int
     let format: TimeFormatting
+    var showScores = true
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -111,7 +115,7 @@ struct DayStrip: View {
                         Button {
                             withAnimation(.easeInOut(duration: 0.35)) { selected = day.offset }
                         } label: {
-                            DayChip(day: day, isSelected: day.offset == selected, format: format)
+                            DayChip(day: day, isSelected: day.offset == selected, format: format, showScores: showScores)
                         }
                         .buttonStyle(.plain)
                         .id(day.offset)
@@ -139,6 +143,7 @@ struct EventCard: View {
     let light: DayLight
     let confidence: String
     let format: TimeFormatting
+    let prefs: DisplaySettings
     var onDetails: () -> Void
 
     private var eventTime: Date? { kind == .sunrise ? light.sunrise : light.sunset }
@@ -163,10 +168,12 @@ struct EventCard: View {
                         Text(score.quality.title)
                             .font(.title2.weight(.semibold))
                             .foregroundStyle(Theme.scoreColor(score.score))
-                        Text(score.quality.blurb)
-                            .font(.subheadline)
-                            .opacity(0.8)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if prefs.showQualityBlurb {
+                            Text(score.quality.blurb)
+                                .font(.subheadline)
+                                .opacity(0.8)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         if score.clearingBonus {
                             Label("Clearing storm bonus", systemImage: "cloud.sun.rain.fill")
                                 .font(.caption)
@@ -175,31 +182,40 @@ struct EventCard: View {
                     }
                 }
 
-                HStack(spacing: 14) {
-                    Label {
-                        Text("\(Geo.compassPoint(for: score.azimuth)) \(Int(score.azimuth.rounded()))°")
-                    } icon: {
-                        Image(systemName: "location.north.fill")
-                            .rotationEffect(.degrees(score.azimuth))
+                if prefs.showDirection || (prefs.showPeakWindow && score.peakWindow != nil) {
+                    HStack(spacing: 14) {
+                        if prefs.showDirection {
+                            Label {
+                                Text("\(Geo.compassPoint(for: score.azimuth)) \(Int(score.azimuth.rounded()))°")
+                            } icon: {
+                                Image(systemName: "location.north.fill")
+                                    .rotationEffect(.degrees(score.azimuth))
+                            }
+                        }
+                        if prefs.showPeakWindow, let window = score.peakWindow {
+                            Label(format.range(window.0, window.1), systemImage: "sparkles")
+                        }
                     }
-                    if let window = score.peakWindow {
-                        Label(format.range(window.0, window.1), systemImage: "sparkles")
-                    }
+                    .font(.footnote)
+                    .opacity(0.85)
                 }
-                .font(.footnote)
-                .opacity(0.85)
 
-                VStack(spacing: 12) {
-                    ForEach(score.factors) { FactorBar(factor: $0) }
+                let visibleFactors = score.factors.filter { prefs.showsFactor($0.id) }
+                if prefs.showFactors && !visibleFactors.isEmpty {
+                    VStack(spacing: 12) {
+                        ForEach(visibleFactors) { FactorBar(factor: $0) }
+                    }
                 }
 
                 Button(action: onDetails) {
                     HStack {
-                        Text(confidence)
-                            .font(.caption)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(Color.white.opacity(0.1)))
+                        if prefs.showConfidence {
+                            Text(confidence)
+                                .font(.caption)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(Color.white.opacity(0.1)))
+                        }
                         Spacer()
                         Text("Details")
                         Image(systemName: "chevron.right")

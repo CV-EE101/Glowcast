@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Simple RGB colour that can be blended.
+/// Simple RGB color that can be blended.
 struct RGB: Equatable {
     var r: Double, g: Double, b: Double
 
@@ -21,7 +21,7 @@ struct RGB: Equatable {
 }
 
 enum Theme {
-    /// Colour for a 0–100 glow score: cool slate → lilac → peach → coral → rose.
+    /// Color for a 0–100 glow score: cool slate → lilac → peach → coral → rose.
     static func scoreColor(_ score: Int?) -> Color {
         guard let score else { return .white.opacity(0.25) }
         return scoreRGB(Double(score)).color
@@ -51,7 +51,7 @@ enum Theme {
                                startAngle: .degrees(0), endAngle: .degrees(360 * max(end, 1) / 100))
     }
 
-    /// Colour of the sky at a given sun altitude, for the daylight timeline.
+    /// Color of the sky at a given sun altitude, for the daylight timeline.
     static func skyColor(altitude a: Double) -> Color {
         switch a {
         case ..<SunAngle.astronomical: return Color(red: 0.04, green: 0.06, blue: 0.15)
@@ -93,35 +93,27 @@ extension View {
 /// Slowly drifting, softly glowing sky gradient. Warmer when the forecast is better.
 struct SkyBackground: View {
     var score: Int
+    var animated: Bool = true
 
     private var bucket: Int { (score / 10) * 10 }
 
     var body: some View {
         let s = Double(bucket) / 100
-        let top = RGB(0x0E1230).mix(RGB(0x1A1440), s)
-        let middle = RGB(0x2C3560).mix(RGB(0x6B3A73), s)
-        let bottom = RGB(0x5D6A8C).mix(RGB(0xE48A6A), s)
-        let glow = RGB(0x8C9BD0).mix(RGB(0xF7B27A), s)
-        let accent = RGB(0x6A7BC4).mix(RGB(0xE06A8C), s)
+        let palette = SkyPalette(
+            top: RGB(0x0E1230).mix(RGB(0x1A1440), s),
+            middle: RGB(0x2C3560).mix(RGB(0x6B3A73), s),
+            bottom: RGB(0x5D6A8C).mix(RGB(0xE48A6A), s),
+            glow: RGB(0x8C9BD0).mix(RGB(0xF7B27A), s),
+            accent: RGB(0x6A7BC4).mix(RGB(0xE06A8C), s)
+        )
 
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            GeometryReader { geo in
-                ZStack {
-                    LinearGradient(colors: [top.color, middle.color, bottom.color],
-                                   startPoint: .top, endPoint: .bottom)
-                    Circle()
-                        .fill(glow.color.opacity(0.55))
-                        .frame(width: geo.size.width * 1.2)
-                        .blur(radius: 90)
-                        .offset(x: CGFloat(sin(t / 9) * 50), y: geo.size.height * 0.42 + CGFloat(cos(t / 11) * 25))
-                    Circle()
-                        .fill(accent.color.opacity(0.35))
-                        .frame(width: geo.size.width * 0.9)
-                        .blur(radius: 80)
-                        .offset(x: CGFloat(cos(t / 13) * 70 - 60), y: -geo.size.height * 0.15 + CGFloat(sin(t / 7) * 20))
+        Group {
+            if animated {
+                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
+                    SkyLayers(palette: palette, t: context.date.timeIntervalSinceReferenceDate)
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
+            } else {
+                SkyLayers(palette: palette, t: 0)
             }
         }
         .ignoresSafeArea()
@@ -129,14 +121,63 @@ struct SkyBackground: View {
     }
 }
 
+private struct SkyPalette {
+    let top: RGB
+    let middle: RGB
+    let bottom: RGB
+    let glow: RGB
+    let accent: RGB
+}
+
+private struct SkyLayers: View {
+    let palette: SkyPalette
+    let t: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                LinearGradient(colors: [palette.top.color, palette.middle.color, palette.bottom.color],
+                               startPoint: .top, endPoint: .bottom)
+                Circle()
+                    .fill(palette.glow.color.opacity(0.55))
+                    .frame(width: geo.size.width * 1.2)
+                    .blur(radius: 90)
+                    .offset(x: CGFloat(sin(t / 9) * 50), y: geo.size.height * 0.42 + CGFloat(cos(t / 11) * 25))
+                Circle()
+                    .fill(palette.accent.color.opacity(0.35))
+                    .frame(width: geo.size.width * 0.9)
+                    .blur(radius: 80)
+                    .offset(x: CGFloat(cos(t / 13) * 70 - 60), y: -geo.size.height * 0.15 + CGFloat(sin(t / 7) * 20))
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+}
+
 // MARK: - Formatting helpers
 
 struct TimeFormatting {
     let timeZone: TimeZone
+    var clock: ClockStyle = .auto
 
     func time(_ date: Date?) -> String {
         guard let date else { return "—" }
-        return date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: timeZone))
+        switch clock {
+        case .auto:
+            return date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: timeZone))
+        case .twelveHour:
+            return formatter("h:mm a", posix: false).string(from: date)
+        case .twentyFourHour:
+            return formatter("HH:mm", posix: true).string(from: date)
+        }
+    }
+
+    private func formatter(_ pattern: String, posix: Bool) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = posix ? Locale(identifier: "en_US_POSIX") : Locale.current
+        f.timeZone = timeZone
+        f.dateFormat = pattern
+        return f
     }
 
     func range(_ a: Date?, _ b: Date?) -> String {

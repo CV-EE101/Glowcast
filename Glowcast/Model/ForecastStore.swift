@@ -31,12 +31,15 @@ struct DayForecast: Identifiable {
 final class ForecastStore {
     // Persisted
     var savedLocations: [SavedLocation] = [] { didSet { persist() } }
+    /// Saved places the user starred, in the order they were starred.
+    var favoriteIDs: [UUID] = [] { didSet { persist() } }
     /// nil = use the device's current location.
     var selectedLocationID: UUID? { didSet { persist() } }
 
     // State
     var currentLocation: SavedLocation?
     var days: [DayForecast] = []
+    /// Only ever changed by the user tapping a day (or "Today").
     var selectedOffset: Int = 0
     var timeZone: TimeZone = .current
     var isLoading = false
@@ -48,15 +51,19 @@ final class ForecastStore {
     @ObservationIgnored private var cache: [String: (fetched: Date, days: [DayForecast], tz: TimeZone)] = [:]
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = true
+    @ObservationIgnored private var lastLocationKey: String?
+    @ObservationIgnored private var lastSelectedDate: Date?
 
-    private static let fallback = SavedLocation(name: "London", detail: "England, United Kingdom",
-                                                latitude: 51.5074, longitude: -0.1278)
+    private static let maxRecents = 12
 
     init() {
         let defaults = UserDefaults.standard
         if let data = defaults.data(forKey: "savedLocations"),
            let list = try? JSONDecoder().decode([SavedLocation].self, from: data) {
             savedLocations = list
+        }
+        if let ids = defaults.stringArray(forKey: "favoriteIDs") {
+            favoriteIDs = ids.compactMap { UUID(uuidString: $0) }.filter { id in savedLocations.contains { $0.id == id } }
         }
         if let idString = defaults.string(forKey: "selectedLocationID"), let id = UUID(uuidString: idString),
            savedLocations.contains(where: { $0.id == id }) {
@@ -74,6 +81,53 @@ final class ForecastStore {
 
     var selectedDay: DayForecast? { days.first { $0.offset == selectedOffset } }
 
+    // MARK: Favorites & recents
+
+    var favorites: [SavedLocation] {
+        favoriteIDs.compactMap { id in savedLocations.first { $0.id == id } }
+    }
+
+    var recents: [SavedLocation] {
+        savedLocations.filter { !favoriteIDs.contains($0.id) }
+    }
+
+    func isFavorite(_ location: SavedLocation) -> Bool {
+        favoriteIDs.contains(location.id)
+    }
+
+    /// Whether the place currently on screen is starred.
+    var isActiveFavorite: Bool {
+        guard let active = activeLocation else { return false }
+        if usingCurrentLocation { return favorites.contains { Self.isNear($0, active) } }
+        return favoriteIDs.contains(active.id)
+    }
+
+    func toggleFavorite(_ location: SavedLocation) {
+        if let index = favoriteIDs.firstIndex(of: location.id) {
+            favoriteIDs.remove(at: index)
+            trimRecents()
+        } else {
+            favoriteIDs.append(location.id)
+        }
+    }
+
+    /// Star / unstar whatever is on screen. Starring "Current Location" saves a copy of that spot.
+    func toggleActiveFavorite() {
+        guard let active = activeLocation else { return }
+        if usingCurrentLocation {
+            if let existing = favorites.first(where: { Self.isNear($0, active) }) {
+                favoriteIDs.removeAll { $0 == existing.id }
+            } else {
+                var copy = active
+                copy.id = UUID()
+                savedLocations.insert(copy, at: 0)
+                favoriteIDs.append(copy.id)
+            }
+        } else {
+            toggleFavorite(active)
+        }
+    }
+
     // MARK: Actions
 
     func start() async {
@@ -81,33 +135,45 @@ final class ForecastStore {
     }
 
     func select(_ location: SavedLocation?) {
+        guard location?.id != selectedLocationID || days.isEmpty else { return }
         selectedLocationID = location?.id
-        selectedOffset = 0
         days = []
         reload(force: false)
     }
 
-    func add(_ location: SavedLocation) {
-        if let existing = savedLocations.first(where: {
-            abs($0.latitude - location.latitude) < 0.01 && abs($0.longitude - location.longitude) < 0.01
-        }) {
+    func add(_ location: SavedLocation, favorite: Bool = false) {
+        if let existing = savedLocations.first(where: { Self.isNear($0, location) }) {
+            if favorite && !favoriteIDs.contains(existing.id) { favoriteIDs.append(existing.id) }
             select(existing)
         } else {
-            savedLocations.append(location)
+            savedLocations.insert(location, at: 0)
+            if favorite { favoriteIDs.append(location.id) }
             select(location)
+            trimRecents()
         }
     }
 
-    func remove(at offsets: IndexSet) {
-        let removed = offsets.map { savedLocations[$0].id }
-        for index in offsets.sorted(by: >) { savedLocations.remove(at: index) }
-        if let sel = selectedLocationID, removed.contains(sel) { select(nil) }
+    func delete(_ location: SavedLocation) {
+        favoriteIDs.removeAll { $0 == location.id }
+        savedLocations.removeAll { $0.id == location.id }
+        if selectedLocationID == location.id { select(nil) }
     }
 
     func reload(force: Bool) {
         loadTask?.cancel()
         loadTask = Task { await refresh(force: force) }
     }
+
+    private func trimRecents() {
+        let extra = recents.dropFirst(Self.maxRecents).map(\.id).filter { $0 != selectedLocationID }
+        if !extra.isEmpty { savedLocations.removeAll { extra.contains($0.id) } }
+    }
+
+    private static func isNear(_ a: SavedLocation, _ b: SavedLocation) -> Bool {
+        abs(a.latitude - b.latitude) < 0.01 && abs(a.longitude - b.longitude) < 0.01
+    }
+
+    // MARK: Loading
 
     func refresh(force: Bool) async {
         isLoading = true
@@ -127,8 +193,7 @@ final class ForecastStore {
             } catch {
                 if currentLocation == nil {
                     errorMessage = (error as? LocationError)?.errorDescription
-                        ?? "Couldn't get your location. Showing London — tap the place name to change."
-                    currentLocation = Self.fallback
+                        ?? "Couldn't get your location. Tap the place name to choose one."
                 }
                 location = currentLocation
             }
@@ -137,7 +202,7 @@ final class ForecastStore {
 
         if !force, let cached = cache[location.cacheKey],
            Date().timeIntervalSince(cached.fetched) < Config.cacheLifetime {
-            apply(days: cached.days, tz: cached.tz, fetched: cached.fetched)
+            apply(days: cached.days, tz: cached.tz, fetched: cached.fetched, locationKey: location.cacheKey)
             return
         }
 
@@ -145,7 +210,7 @@ final class ForecastStore {
             let result = try await buildForecast(for: location)
             guard !Task.isCancelled else { return }
             cache[location.cacheKey] = (Date(), result.days, result.tz)
-            apply(days: result.days, tz: result.tz, fetched: Date())
+            apply(days: result.days, tz: result.tz, fetched: Date(), locationKey: location.cacheKey)
         } catch is CancellationError {
             return
         } catch let urlError as URLError where urlError.code == .cancelled {
@@ -155,11 +220,30 @@ final class ForecastStore {
         }
     }
 
-    private func apply(days: [DayForecast], tz: TimeZone, fetched: Date) {
-        self.timeZone = tz
-        self.days = days
-        self.lastUpdated = fetched
-        if !days.contains(where: { $0.offset == selectedOffset }) { selectedOffset = 0 }
+    /// Swaps in fresh data without moving the user off the day they're looking at.
+    private func apply(days newDays: [DayForecast], tz: TimeZone, fetched: Date, locationKey: String) {
+        let previousDate = selectedDay?.date ?? lastSelectedDate
+        let sameLocation = locationKey == lastLocationKey
+
+        timeZone = tz
+        days = newDays
+        lastUpdated = fetched
+        lastLocationKey = locationKey
+
+        // Same place: keep the same calendar day, even if "today" rolled over at midnight.
+        if sameLocation, let previousDate,
+           let match = newDays.first(where: { abs($0.date.timeIntervalSince(previousDate)) < 3 * 3600 }) {
+            selectedOffset = match.offset
+        } else if !newDays.contains(where: { $0.offset == selectedOffset }) {
+            selectedOffset = 0
+        }
+        lastSelectedDate = selectedDay?.date
+    }
+
+    /// Called when the user taps a day.
+    func selectDay(_ offset: Int) {
+        selectedOffset = offset
+        lastSelectedDate = selectedDay?.date
     }
 
     // MARK: Forecast building
@@ -225,6 +309,7 @@ final class ForecastStore {
         if let data = try? JSONEncoder().encode(savedLocations) {
             defaults.set(data, forKey: "savedLocations")
         }
+        defaults.set(favoriteIDs.map(\.uuidString), forKey: "favoriteIDs")
         defaults.set(selectedLocationID?.uuidString, forKey: "selectedLocationID")
     }
 }

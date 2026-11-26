@@ -42,10 +42,10 @@ enum GlowQuality: CaseIterable {
 
     var blurb: String {
         switch self {
-        case .poor: return "Grey or blocked. Little colour expected."
-        case .fair: return "Some soft colour, but nothing dramatic."
-        case .good: return "Decent colour. Worth a look if you're nearby."
-        case .great: return "Vivid colour likely. Worth heading out."
+        case .poor: return "Grey or blocked. Little color expected."
+        case .fair: return "Some soft color, but nothing dramatic."
+        case .good: return "Decent color. Worth a look if you're nearby."
+        case .great: return "Vivid color likely. Worth heading out."
         case .epic: return "A potential showstopper. Don't miss it."
         }
     }
@@ -100,9 +100,9 @@ struct GlowScore: Identifiable {
     var quality: GlowQuality { GlowQuality(score: score) }
 }
 
-/// The 0–100 sky-colour model.
+/// The 0–100 sky-color model.
 ///
-/// A colourful sky needs three things at once:
+/// A colorful sky needs three things at once:
 ///  1. A *canvas* — mid/high cloud overhead for the light to paint.
 ///  2. A *clear path* for the light — no thick low cloud toward the sun near the horizon,
 ///     otherwise the sun's rays never reach the canvas.
@@ -117,7 +117,7 @@ enum GlowScorer {
                       observer: HourlySeries,
                       horizon: [(distanceKm: Double, series: HourlySeries)]) -> GlowScore? {
 
-        // Evaluate a little into the colour window: just before sunrise / just after sunset.
+        // Evaluate a little into the color window: just before sunrise / just after sunset.
         let t = time.addingTimeInterval(kind == .sunrise ? -5 * 60 : 5 * 60)
 
         func pct(_ key: String) -> Double? { observer.value(key, at: t) }
@@ -186,7 +186,7 @@ enum GlowScorer {
         // 3. Local low cloud / fog: hides the canvas from you. Scattered low cloud is fine (it lights up too).
         let lowFactor = low <= 0.3 ? 1 : max(0.05, 1 - pow((low - 0.3) / 0.7, 1.5) * 0.95)
 
-        // 4. Air clarity: long visibility and moderate humidity give saturated colour.
+        // 4. Air clarity: long visibility and moderate humidity give saturated color.
         let visScore: Double? = c.visibilityMeters.map {
             interpolate($0 / 1000, [(0, 0.1), (1, 0.25), (5, 0.55), (10, 0.75), (20, 0.9), (30, 1)])
         }
@@ -227,10 +227,10 @@ enum GlowScorer {
                        explanation: "Thick low cloud or fog overhead hides the show. A few scattered low clouds are fine."),
             GlowFactor(id: "clarity", name: "Air clarity", symbol: "eye.fill", value: clarity,
                        detail: clarityDetail(c),
-                       explanation: "Clean, dry air with long visibility gives saturated colour; haze and mist mute it."),
+                       explanation: "Clean, dry air with long visibility gives saturated color; haze and mist mute it."),
             GlowFactor(id: "rain", name: "Rain", symbol: "cloud.rain.fill", value: rain,
                        detail: rainDetail(c),
-                       explanation: "Rain at the moment of sunrise or sunset washes out colour. A shower that clears just before can be spectacular.")
+                       explanation: "Rain at the moment of sunrise or sunset washes out color. A shower that clears just before can be spectacular.")
         ]
         return (score, factors, clearing)
     }

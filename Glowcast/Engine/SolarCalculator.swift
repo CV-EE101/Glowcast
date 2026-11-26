@@ -151,14 +151,14 @@ struct DayLight {
     var isPolarDay: Bool { sunrise == nil && sunset == nil && noonAltitude > SunAngle.horizon }
     var isPolarNight: Bool { sunrise == nil && sunset == nil && noonAltitude <= SunAngle.horizon }
 
-    /// Best window for colour in the sky around sunrise (pre-glow through the first minutes of sun).
+    /// Best window for color in the sky around sunrise (pre-glow through the first minutes of sun).
     var sunrisePeakWindow: (Date, Date)? {
         guard let rise = sunrise else { return nil }
         let start = morningBlueEnd ?? rise.addingTimeInterval(-20 * 60)
         return (start, rise.addingTimeInterval(10 * 60))
     }
 
-    /// Best window for colour around sunset (last minutes of sun through the afterglow).
+    /// Best window for color around sunset (last minutes of sun through the afterglow).
     var sunsetPeakWindow: (Date, Date)? {
         guard let sunsetTime = sunset else { return nil }
         let end = eveningBlueStart ?? sunsetTime.addingTimeInterval(20 * 60)

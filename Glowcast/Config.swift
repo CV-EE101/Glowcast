@@ -26,10 +26,4 @@ enum Config {
             ? "https://api.open-meteo.com/v1/forecast"
             : "https://customer-api.open-meteo.com/v1/forecast"
     }
-
-    static var geocodingBaseURL: String {
-        openMeteoAPIKey == nil
-            ? "https://geocoding-api.open-meteo.com/v1/search"
-            : "https://customer-geocoding-api.open-meteo.com/v1/search"
-    }
 }
